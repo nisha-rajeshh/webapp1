@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interactive Neural Network</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom styles for visualization, centered layout, and node appearance */
+        body {
+            font-family: 'Inter', sans-serif;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background-color: #f3f4f6;
+        }
+
+        /* Container for the network visualization */
+        #network-container {
+            position: relative;
+            width: 100%;
+            max-width: 900px;
+            height: 450px;
+            margin: 2rem;
+            background-color: #ffffff;
+            border-radius: 1rem;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+            padding: 2rem;
+        }
+
+        /* Neuron/Node styling */
+        .neuron {
+            width: 32px;
+            height: 32px;
+            background-color: #3b82f6; /* Blue 500 */
+            border-radius: 50%;
+            position: absolute;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+            z-index: 10;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.75rem;
+            color: white;
+            font-weight: bold;
+        }
+
+        .neuron:hover {
+            transform: scale(1.2);
+            box-shadow: 0 0 15px rgba(59, 130, 246, 0.7);
+        }
+
+        /* Connection line (SVG) */
+        #connections {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 5;
+        }
+
+        .connection-line {
+            stroke: #9ca3af; /* Gray 400 */
+            stroke-width: 1.5;
+            transition: stroke 0.3s, stroke-width 0.3s;
+        }
+
+        .input-node { background-color: #10b981; /* Emerald 500 */ }
+        .output-node { background-color: #ef4444; /* Red 500 */ }
+
+        /* Tooltip styling */
+        #tooltip {
+            position: absolute;
+            background-color: rgba(31, 41, 55, 0.95); /* Dark Gray with opacity */
+            color: white;
+            padding: 0.5rem 1rem;
+            border-radius: 0.5rem;
+            pointer-events: none; /* Allows mouse events to pass through to elements below */
+            opacity: 0;
+            transition: opacity 0.2s, transform 0.2s;
+            z-index: 100;
+            min-width: 250px;
+            text-align: center;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.06);
+        }
+
+        #tooltip.visible {
+            opacity: 1;
+            transform: translateY(-10px);
+        }
+
+        /* Responsive adjustments */
+        @media (max-width: 768px) {
+            #network-container {
+                height: 350px;
+                padding: 1rem;
+                margin: 1rem;
+            }
+            .neuron {
+                width: 25px;
+                height: 25px;
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 p-4">
+
+    <div class="flex flex-col items-center justify-center p-4 w-full max-w-2xl mx-auto">
+        <h1 class="text-3xl font-extrabold text-gray-800 mb-2">Neural Network Explainer</h1>
+        <p class="text-gray-600 mb-6 text-center">Hover over the neurons to see what they do!</p>
+
+        <div id="network-container">
+            <!-- SVG for connections (lines) -->
+            <svg id="connections"></svg>
+
+            <!-- Tooltip element -->
+            <div id="tooltip"></div>
+
+            <!-- Neurons will be injected here by JavaScript -->
+        </div>
+
+        <div id="description-panel" class="mt-8 p-4 bg-white rounded-lg shadow-lg w-full max-w-xl">
+            <h2 class="text-xl font-semibold text-gray-700 mb-2">Network Layer Guide</h2>
+            <div class="grid grid-cols-2 gap-4 text-sm">
+                <p><span class="inline-block w-3 h-3 rounded-full bg-emerald-500 mr-2"></span> Input Layer (N)</p>
+                <p><span class="inline-block w-3 h-3 rounded-full bg-blue-500 mr-2"></span> Hidden Layer (H)</p>
+                <p><span class="inline-block w-3 h-3 rounded-full bg-red-500 mr-2"></span> Output Layer (O)</p>
+                <p class="col-span-2 text-xs text-gray-500 mt-2">N=Node Index, H=Hidden, O=Output</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const layers = [
+            { count: 2, type: 'Input', colorClass: 'input-node', description: 'Input Node: Feeds raw data (features) into the network for processing.' },
+            { count: 3, type: 'Hidden', colorClass: '', description: 'Hidden Neuron: Applies weighted sum and activation function to learn complex patterns.' },
+            { count: 3, type: 'Hidden', colorClass: '', description: 'Hidden Neuron: Continues pattern recognition and feature extraction from previous layers.' },
+            { count: 1, type: 'Output', colorClass: 'output-node', description: 'Output Neuron: Produces the final result, prediction, or classification of the network.' }
+        ];
+
+        const container = document.getElementById('network-container');
+        const svg = document.getElementById('connections');
+        const tooltip = document.getElementById('tooltip');
+
+        const HORIZONTAL_MARGIN = 50; // Distance from container edges
+        const VERTICAL_MARGIN = 50;
+        const NEURON_RADIUS = 16; // Neuron half-width/height
+
+        // Store positions of all neurons for drawing lines
+        let neuronPositions = [];
+
+        /**
+         * Initializes and draws the neural network visualization.
+         */
+        function initializeNetwork() {
+            // Clear previous elements
+            svg.innerHTML = '';
+            container.querySelectorAll('.neuron').forEach(n => n.remove());
+            neuronPositions = [];
+
+            const containerRect = container.getBoundingClientRect();
+            const containerWidth = containerRect.width;
+            const containerHeight = containerRect.height;
+            const numLayers = layers.length;
+
+            // Calculate horizontal spacing between layers
+            const xStep = (containerWidth - 2 * HORIZONTAL_MARGIN) / (numLayers - 1);
+
+            layers.forEach((layer, layerIndex) => {
+                const layerPositions = [];
+                const numNeurons = layer.count;
+                const layerCenterX = HORIZONTAL_MARGIN + layerIndex * xStep;
+
+                // Calculate vertical spacing for neurons in this layer
+                const totalHeight = containerHeight - 2 * VERTICAL_MARGIN;
+                const yStart = VERTICAL_MARGIN;
+                let yStep = totalHeight / (numNeurons > 1 ? numNeurons - 1 : 1);
+
+                for (let neuronIndex = 0; neuronIndex < numNeurons; neuronIndex++) {
+                    const yOffset = numNeurons > 1 ? yStart + neuronIndex * yStep : containerHeight / 2;
+                    const neuronId = `L${layerIndex}N${neuronIndex}`;
+                    let label = `${layerIndex === 0 ? 'N' : (layerIndex === numLayers - 1 ? 'O' : 'H')}${neuronIndex + 1}`;
+
+                    // 1. Create the Neuron Element (DIV)
+                    const neuronEl = document.createElement('div');
+                    neuronEl.id = neuronId;
+                    neuronEl.className = `neuron ${layer.colorClass} transition-colors duration-300`;
+                    neuronEl.textContent = label;
+                    neuronEl.style.left = `${layerCenterX - NEURON_RADIUS}px`;
+                    neuronEl.style.top = `${yOffset - NEURON_RADIUS}px`;
+
+                    // Store metadata for hover events
+                    neuronEl.dataset.description = layer.description;
+                    neuronEl.dataset.layerType = layer.type;
+
+                    // Attach event listeners
+                    neuronEl.addEventListener('mouseover', showTooltip);
+                    neuronEl.addEventListener('mouseout', hideTooltip);
+
+                    // Store position for drawing lines
+                    layerPositions.push({ x: layerCenterX, y: yOffset, id: neuronId });
+
+                    container.appendChild(neuronEl);
+                }
+                neuronPositions.push(layerPositions);
+            });
+
+            // 2. Draw Connections (SVG Lines)
+            drawConnections();
+        }
+
+        /**
+         * Draws the SVG lines connecting all neurons between layers.
+         */
+        function drawConnections() {
+            // Loop through layers, connecting each neuron to all neurons in the next layer
+            for (let i = 0; i < neuronPositions.length - 1; i++) {
+                const currentLayer = neuronPositions[i];
+                const nextLayer = neuronPositions[i + 1];
+
+                currentLayer.forEach(startNode => {
+                    nextLayer.forEach(endNode => {
+                        const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+                        line.setAttribute('x1', startNode.x);
+                        line.setAttribute('y1', startNode.y);
+                        line.setAttribute('x2', endNode.x);
+                        line.setAttribute('y2', endNode.y);
+                        line.setAttribute('class', 'connection-line');
+                        line.dataset.startId = startNode.id;
+                        line.dataset.endId = endNode.id;
+                        svg.appendChild(line);
+                    });
+                });
+            }
+        }
+
+        /**
+         * Shows the tooltip with component information on hover.
+         * @param {Event} e - The mouse event.
+         */
+        function showTooltip(e) {
+            const neuron = e.currentTarget;
+            const description = neuron.dataset.description;
+            const layerType = neuron.dataset.layerType;
+
+            // Highlight connections (optional, but nice visual feedback)
+            document.querySelectorAll('.connection-line').forEach(line => {
+                line.style.stroke = '#9ca3af'; // Reset to gray
+                line.style.strokeWidth = '1.5';
+            });
+
+            // Highlight outgoing connections
+            document.querySelectorAll(`.connection-line[data-start-id="${neuron.id}"]`).forEach(line => {
+                line.style.stroke = '#2563eb'; // Blue 600
+                line.style.strokeWidth = '2.5';
+            });
+
+            // Highlight incoming connections
+            document.querySelectorAll(`.connection-line[data-end-id="${neuron.id}"]`).forEach(line => {
+                line.style.stroke = '#059669'; // Emerald 600
+                line.style.strokeWidth = '2.5';
+            });
+
+
+            // Update Tooltip Content and Position
+            tooltip.innerHTML = `<span class="font-bold text-lg">${layerType} Node</span><p class="mt-1 text-sm">${description}</p>`;
+
+            const rect = neuron.getBoundingClientRect();
+            const containerRect = container.getBoundingClientRect();
+
+            // Calculate position relative to the network container
+            const tooltipX = rect.left - containerRect.left + NEURON_RADIUS;
+            const tooltipY = rect.top - containerRect.top - tooltip.offsetHeight - 20; // 20px above the neuron
+
+            tooltip.style.left = `${tooltipX - tooltip.offsetWidth / 2}px`;
+            tooltip.style.top = `${tooltipY}px`;
+            tooltip.classList.add('visible');
+        }
+
+        /**
+         * Hides the tooltip and resets connection styles.
+         */
+        function hideTooltip() {
+            tooltip.classList.remove('visible');
+            // Reset all connection styles
+            document.querySelectorAll('.connection-line').forEach(line => {
+                line.style.stroke = '#9ca3af';
+                line.style.strokeWidth = '1.5';
+            });
+        }
+
+        // Initialize on page load
+        window.onload = initializeNetwork;
+        
+        // Re-initialize on window resize to maintain proper layout and line connections
+        window.addEventListener('resize', initializeNetwork);
+
+    </script>
+</body>
+</html>
